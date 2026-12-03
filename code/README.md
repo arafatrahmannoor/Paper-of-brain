@@ -39,3 +39,15 @@
 BT_SMOKE=1 BT_PRETRAINED=0 BT_DATA_PATH=/path/to/tiny_dataset BT_OUTPUT_DIR=/tmp/out BT_ABLATION=full python code/brain_tumor_cv_v2.py
 ```
 `BT_SMOKE=1` shrinks the run (2 epochs, batch 8, 3 TTA views, 3 MC passes, 0 workers). `BT_COMPLEXITY=0` skips the latency measurement.
+
+## Explainability: `xai_gradcam_occlusion.py`
+Grad-CAM++ and occlusion explanations for the five grouped-CV models, with deletion/insertion faithfulness
+scores, a brain-focus score and a cascading-randomisation sanity check. Inference only, one Kaggle session (GPU T4, Internet on).
+
+Inputs: the dataset `grouped-cv-models` (5 × `grouped_full_model_fold_k.pth`, `fold_assignment_grouped.csv`,
+optionally the 5 `grouped_full_fold_k_predictions.csv`) and `my-data221`.
+Outputs: `/kaggle/working/xai_results/` and `/kaggle/working/xai_results.zip`.
+
+Checked locally against `brain_tumor_cv_v2.py`: identical logits (max difference 9e-9 with gate dropout off), and
+the vectorised graph features match `GraphPyramid` exactly. The 20 MC-dropout masks of the gate are frozen
+(seed 42), so every explanation is deterministic.
