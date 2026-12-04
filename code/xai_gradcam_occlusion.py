@@ -11,10 +11,16 @@
 #      descriptors, so occlusion explains the WHOLE dual-stream model.
 #   5. Faithfulness: deletion and insertion AUC (Petsiuk et al., 2018) for
 #      Grad-CAM++, occlusion and a random map, on a stratified sample with at most
-#      one image per duplicate group. Paired Wilcoxon tests against the random map.
+#      one image per duplicate group. Pixels are removed in 14 x 14 px blocks (the
+#      finest graph level) for every map, so the random baseline is not penalised by
+#      salt-and-pepper noise. Reported for all classes and for tumour classes only.
+#      Paired Wilcoxon tests against the random map.
+#      Class sensitivity: correlation between the maps for the predicted and the
+#      runner-up class (inside the brain).
 #   6. Brain-focus: share of positive saliency that lies inside the brain mask.
 #   7. Sanity check (Adebayo et al., 2018): cascading weight randomisation,
-#      Spearman correlation between original and randomised maps.
+#      Spearman correlation between original and randomised maps, inside the brain
+#      mask (and over the whole image, for comparison).
 #   8. Figures: one panel per selected image, plus a paper figure across folds.
 #
 # MC dropout in the gate stays active in eval mode, so the trained model is random.
@@ -49,7 +55,7 @@ DATA_ROOT = os.environ.get(
     "/kaggle/input/datasets/arafatrahmann/my-data221/Epic and CSCR hospital Dataset",
 )
 MODEL_DIR = os.environ.get("BT_MODEL_DIR", "/kaggle/input/datasets/arafatrahmann/grouped-cv-models")
-OUT_DIR = os.environ.get("BT_XAI_OUT", "/kaggle/working/xai_results")
+OUT_DIR = os.environ.get("BT_XAI_OUT", "/kaggle/working/xai_results_v2")
 
 FOLDS = [1, 2, 3, 4, 5]          # e.g. [3] to run one fold only
 N_CORRECT_PER_CLASS = 2          # correct examples per class per fold (figure panels)
@@ -60,7 +66,8 @@ N_SANITY = 16                    # images in the sanity check
 
 OCC_PATCH = 28                   # occlusion window (px); 28 = 8 x 8 graph level
 OCC_STRIDE = 14
-N_STEPS = 20                     # deletion / insertion steps (5% of pixels each)
+N_STEPS = 16                     # deletion / insertion steps (16 blocks = 6.25% of the image each)
+DI_BLOCK = 14                    # deletion / insertion block size (px) = finest graph level
 BATCH = 64                       # forward batch size
 SEED = 42
 MC_PASSES = 20
@@ -480,8 +487,9 @@ def gradcam_pp(model, arrs, targets):
     return np.concatenate(maps).astype(np.float32)
 
 
-def occlusion_map(model, arr, target, base_prob):
-    """Mean drop in target probability over every window that covers a pixel."""
+def occlusion_maps(model, arr, base_probs):
+    """Occlusion for all four classes from the same 225 forward passes.
+    Returns (4, 224, 224): mean drop in each class probability over every window covering a pixel."""
     pos = list(range(0, 224 - OCC_PATCH + 1, OCC_STRIDE))
     variants, boxes = [], []
     for y in pos:
@@ -490,31 +498,45 @@ def occlusion_map(model, arr, target, base_prob):
             a[y:y + OCC_PATCH, x:x + OCC_PATCH] = 0
             variants.append(a)
             boxes.append((y, x))
-    probs = predict(model, np.stack(variants))[:, target]
-    acc = np.zeros((224, 224), np.float64)
+    probs = predict(model, np.stack(variants))                     # (225, 4)
+    acc = np.zeros((4, 224, 224), np.float64)
     cnt = np.zeros((224, 224), np.float64)
     for (y, x), p in zip(boxes, probs):
-        acc[y:y + OCC_PATCH, x:x + OCC_PATCH] += base_prob - p
+        acc[:, y:y + OCC_PATCH, x:x + OCC_PATCH] += (np.asarray(base_probs) - p)[:, None, None]
         cnt[y:y + OCC_PATCH, x:x + OCC_PATCH] += 1
     return (acc / np.maximum(cnt, 1)).astype(np.float32)
 
 
 def deletion_insertion(model, arr, target, saliency, rng):
-    """Deletion: remove the most salient pixels first (set to black).
-    Insertion: start from a blurred image and restore the most salient pixels first.
-    Returns AUC of the target-class probability over 0..100% of pixels."""
-    order = np.argsort(-(saliency.ravel() + 1e-6 * rng.random(saliency.size)))
+    """Block-wise deletion and insertion on the 16 x 16 grid of 14 x 14 px blocks
+    (the finest graph level). Blocks are ranked by mean saliency; the random baseline
+    removes contiguous blocks too, so all maps face the same kind of perturbation.
+    Deletion: most salient blocks set to black first.
+    Insertion: start from a blurred image and restore the most salient blocks first.
+    Returns AUC of the target-class probability over 0..100% of the image."""
+    g, b = 224 // DI_BLOCK, DI_BLOCK
+    block_sal = saliency.reshape(g, b, g, b).mean(axis=(1, 3)).ravel()
+    order = np.argsort(-(block_sal + 1e-9 * rng.random(block_sal.size)))
     blurred = np.asarray(Image.fromarray(arr).filter(ImageFilter.GaussianBlur(10)))
-    flat, flat_blur = arr.reshape(-1, 3), blurred.reshape(-1, 3)
     dels, ins = [], []
     for k in range(N_STEPS + 1):
-        idx = order[: int(round(k / N_STEPS * order.size))]
-        d = flat.copy(); d[idx] = 0
-        i = flat_blur.copy(); i[idx] = flat[idx]
-        dels.append(d.reshape(224, 224, 3)); ins.append(i.reshape(224, 224, 3))
+        sel = np.zeros(g * g, bool)
+        sel[order[: int(round(k / N_STEPS * g * g))]] = True
+        pm = np.repeat(np.repeat(sel.reshape(g, g), b, axis=0), b, axis=1)
+        d = arr.copy(); d[pm] = 0
+        i = blurred.copy(); i[pm] = arr[pm]
+        dels.append(d); ins.append(i)
     p = predict(model, np.stack(dels + ins))[:, target]
     p_del, p_ins = p[:N_STEPS + 1], p[N_STEPS + 1:]
     return trapezoid(p_del, 1 / N_STEPS), trapezoid(p_ins, 1 / N_STEPS), p_del, p_ins
+
+
+def masked_spearman(a, b, mask, k=4):
+    """Spearman correlation of two maps on 4 x 4 px blocks inside the brain mask only."""
+    m = block_mean(mask.astype(np.float32), k) > 0.5
+    if m.sum() < 10:
+        return float("nan")
+    return float(spearmanr(block_mean(a, k)[m], block_mean(b, k)[m]).correlation)
 
 
 def brain_mask(arr):
@@ -686,25 +708,32 @@ def run_sanity(model, arrs, targets, cams, occs, fold_dir):
     rand_model = copy.deepcopy(model)
     examples = [(arrs[0], cams[0], occs[0], "trained")]
     base_probs = predict(model, arrs)
+    masks = [brain_mask(a) for a in arrs]
     for s, (name, mods) in enumerate(sanity_stages(rand_model)):
         for m in mods:
             reinit_(m, SEED + 100 + s)
         rand_model.eval()
         cam_r = gradcam_pp(rand_model, arrs, targets)
         p_r = predict(rand_model, arrs)
-        occ_r = np.stack([occlusion_map(rand_model, a, t, p_r[k, t]) for k, (a, t) in enumerate(zip(arrs, targets))])
+        occ_r = np.stack([occlusion_maps(rand_model, a, p_r[k])[t] for k, (a, t) in enumerate(zip(arrs, targets))])
         for k in range(len(arrs)):
-            rc = spearmanr(block_mean(cams[k]), block_mean(cam_r[k])).correlation
-            ro = spearmanr(block_mean(occs[k]), block_mean(occ_r[k])).correlation
-            rows.append({"stage": s + 1, "randomised": name, "image": k,
-                         "spearman_gradcampp": rc, "spearman_occlusion": ro,
-                         "pred_agrees_with_trained": int(p_r[k].argmax() == base_probs[k].argmax())})
+            rows.append({
+                "stage": s + 1, "randomised": name, "image": k,
+                "spearman_gradcampp_brain": masked_spearman(cams[k], cam_r[k], masks[k]),
+                "spearman_occlusion_brain": masked_spearman(occs[k], occ_r[k], masks[k]),
+                "spearman_gradcampp_whole": float(spearmanr(block_mean(cams[k]), block_mean(cam_r[k])).correlation),
+                "spearman_occlusion_whole": float(spearmanr(block_mean(occs[k]), block_mean(occ_r[k])).correlation),
+                "pred_agrees_with_trained": int(p_r[k].argmax() == base_probs[k].argmax()),
+            })
         examples.append((arrs[0], cam_r[0], occ_r[0], name))
         print(f"    sanity stage {s + 1}: {name}")
     sdf = pd.DataFrame(rows)
     sdf.to_csv(os.path.join(fold_dir, "sanity_randomisation.csv"), index=False)
-    summ = sdf.groupby(["stage", "randomised"])[["spearman_gradcampp", "spearman_occlusion", "pred_agrees_with_trained"]].mean()
-    print(summ.round(3).to_string())
+    cols = ["spearman_gradcampp_brain", "spearman_occlusion_brain",
+            "spearman_gradcampp_whole", "spearman_occlusion_whole", "pred_agrees_with_trained"]
+    summ = sdf.groupby(["stage", "randomised"])[cols].agg(["mean", "std"])
+    summ.to_csv(os.path.join(OUT_DIR, "sanity_summary.csv"))
+    print(sdf.groupby(["stage", "randomised"])[cols].mean().round(3).to_string())
 
     fig, axes = plt.subplots(2, len(examples), figsize=(2.0 * len(examples), 4.3))
     for j, (a, c, o, name) in enumerate(examples):
@@ -742,12 +771,17 @@ def run_fold(fold):
     print(f"  {len(todo)} images | identity-view prediction agrees with saved prediction for {agree:.1%}")
 
     cams = gradcam_pp(model, arrs, targets)
+    runner = np.argsort(probs, axis=1)[:, -2]            # second most probable class
+    cams_runner = gradcam_pp(model, arrs, runner)
     wrong = np.where(targets != trues)[0]
     cams_true = {}
     if len(wrong):
         for k, m in zip(wrong, gradcam_pp(model, arrs[wrong], trues[wrong])):
             cams_true[k] = m
-    occs = np.stack([occlusion_map(model, a, t, probs[k, t]) for k, (a, t) in enumerate(zip(arrs, targets))])
+    occ_all = [occlusion_maps(model, a, probs[k]) for k, a in enumerate(arrs)]
+    occs = np.stack([o[t] for o, t in zip(occ_all, targets)])
+    occs_runner = np.stack([o[r] for o, r in zip(occ_all, runner)])
+    del occ_all
     print(f"  maps done ({time.time() - t0:.0f} s)")
 
     rng = np.random.default_rng(SEED + fold)
@@ -761,6 +795,10 @@ def run_fold(fold):
             "group": int(df.at[i, "group"]), "true": CLASSES[trues[k]], "pred": CLASSES[targets[k]],
             "saved_pred": CLASSES[int(df.at[i, "pred_index"])], "conf": float(probs[k, targets[k]]),
             "w_image": float(gates[k, 1]), "in_faith_set": int(i in faith), "brain_area_share": float(mask.mean()),
+            "runner_up": CLASSES[runner[k]],
+            # class sensitivity: low = the map for the predicted class differs from the map for the runner-up class
+            "spearman_pred_vs_runner_gradcampp": masked_spearman(cams[k], cams_runner[k], mask),
+            "spearman_pred_vs_runner_occlusion": masked_spearman(occs[k], occs_runner[k], mask),
         }
         for mname, sal in (("gradcampp", cams[k]), ("occlusion", occs[k]), ("random", rand_map)):
             row[f"brain_share_{mname}"] = inside_share(sal, mask)
@@ -801,23 +839,20 @@ def run_fold(fold):
     return res, paper_items
 
 
-def summarise(all_res):
-    f = all_res[all_res["in_faith_set"] == 1]
-    lines = [f"Faithfulness on {len(f)} test images ({f['fold'].nunique()} folds, at most one image per duplicate group)", ""]
-    table = []
+def faith_table(f, all_res):
+    rows = []
     for m in ("gradcampp", "occlusion", "random"):
-        table.append({
+        rows.append({
             "method": m,
             "deletion_auc_mean": f[f"del_auc_{m}"].mean(), "deletion_auc_sd": f[f"del_auc_{m}"].std(),
             "insertion_auc_mean": f[f"ins_auc_{m}"].mean(), "insertion_auc_sd": f[f"ins_auc_{m}"].std(),
             "brain_share_mean": all_res[f"brain_share_{m}"].mean(),
         })
-    tab = pd.DataFrame(table)
-    tab.to_csv(os.path.join(OUT_DIR, "faithfulness_summary.csv"), index=False)
-    lines.append(tab.round(4).to_string(index=False))
-    lines.append("\nDeletion AUC: lower is better. Insertion AUC: higher is better.")
-    lines.append(f"Brain area share (chance level for brain_share): {all_res['brain_area_share'].mean():.3f}")
-    lines.append("\nPaired Wilcoxon signed-rank tests:")
+    return pd.DataFrame(rows)
+
+
+def wilcoxon_lines(f):
+    out = []
     for a, b in (("gradcampp", "random"), ("occlusion", "random"), ("occlusion", "gradcampp")):
         for metric in ("del_auc", "ins_auc"):
             x, y = f[f"{metric}_{a}"], f[f"{metric}_{b}"]
@@ -825,7 +860,34 @@ def summarise(all_res):
                 p = wilcoxon(x, y).pvalue
             except ValueError:
                 p = float("nan")
-            lines.append(f"  {metric:8s} {a:10s} vs {b:10s}: median diff {np.median(x - y):+.4f}, p = {p:.2e}")
+            out.append(f"  {metric:8s} {a:10s} vs {b:10s}: median diff {np.median(x - y):+.4f}, p = {p:.2e}")
+    return out
+
+
+def summarise(all_res):
+    f = all_res[all_res["in_faith_set"] == 1]
+    tumour = f[f["true"] != "notumor"]
+    lines = [f"Faithfulness on {len(f)} test images ({f['fold'].nunique()} folds, at most one image per duplicate group)",
+             f"Deletion/insertion on {224 // DI_BLOCK} x {224 // DI_BLOCK} blocks of {DI_BLOCK} px, {N_STEPS} steps", ""]
+    tab = faith_table(f, all_res)
+    tab.to_csv(os.path.join(OUT_DIR, "faithfulness_summary.csv"), index=False)
+    lines.append("ALL CLASSES")
+    lines.append(tab.round(4).to_string(index=False))
+    lines.append("\nDeletion AUC: lower is better. Insertion AUC: higher is better.")
+    lines.append(f"Brain area share (chance level for brain_share): {all_res['brain_area_share'].mean():.3f}")
+    lines.append("\nPaired Wilcoxon signed-rank tests (all classes):")
+    lines += wilcoxon_lines(f)
+    lines.append(f"\nTUMOUR CLASSES ONLY (n = {len(tumour)}; for 'no tumour' there is no lesion evidence to delete)")
+    ttab = faith_table(tumour, all_res[all_res["true"] != "notumor"])
+    ttab.to_csv(os.path.join(OUT_DIR, "faithfulness_summary_tumour.csv"), index=False)
+    lines.append(ttab.round(4).to_string(index=False))
+    lines.append("\nPaired Wilcoxon signed-rank tests (tumour classes):")
+    lines += wilcoxon_lines(tumour)
+    lines.append("\nClass sensitivity: Spearman (inside brain) between the map for the predicted class and the map")
+    lines.append("for the runner-up class. Lower = more class-specific.")
+    for m in ("gradcampp", "occlusion"):
+        s = f[f"spearman_pred_vs_runner_{m}"]
+        lines.append(f"  {m:10s}: mean {s.mean():.3f} (SD {s.std():.3f}), median {s.median():.3f}")
     lines.append("\nPer fold (mean):")
     cols = [f"{m}_auc_{n}" for m in ("del", "ins") for n in ("gradcampp", "occlusion", "random")]
     lines.append(f.groupby("fold")[cols].mean().round(4).to_string())
@@ -853,7 +915,7 @@ def main():
     errors = sorted([it for it in items if it["kind"] == "error"], key=lambda it: -it["conf"])[:4]
     paper_figure([it for it in correct if it] + errors, os.path.join(OUT_DIR, "fig_xai_examples"))
 
-    shutil.make_archive("/kaggle/working/xai_results", "zip", OUT_DIR) if OUT_DIR.startswith("/kaggle") else None
+    shutil.make_archive(OUT_DIR, "zip", OUT_DIR) if OUT_DIR.startswith("/kaggle") else None
     print(f"\nAll done in {(time.time() - t0) / 60:.1f} min. Outputs in {OUT_DIR}")
 
 
