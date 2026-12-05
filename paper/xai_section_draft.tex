@@ -1,0 +1,90 @@
+% =====================================================================
+% DRAFT: explainability section (supervisor request), from the grouped-CV models.
+% Not yet \input in main.tex: main.tex still reports the image-level CV as the main
+% result. Insert these blocks when the paper is rewritten around the grouped CV
+% (see reviews/manuscript-review-pending.md). Numbers: results/xai/README.md (run 2).
+% References are already in references.bib.
+% =====================================================================
+
+% ---------------------------------------------------------------------
+% (1) In "Experimental Setup and Evaluation Protocol", after the Metrics subsection
+% ---------------------------------------------------------------------
+\subsection{Explainability Analysis}\label{sec:xai-method}
+Explanations were computed for the five grouped cross-validation models, each on its own held-out fold, so every map comes from a model that never trained on the image. Two methods were compared.
+
+\textit{Grad-CAM++}~\cite{chattopadhay2018gradcampp}, an extension of Grad-CAM~\cite{selvaraju2017gradcam}, weights the last EfficientNet-B3 feature map ($1{,}536 \times 7 \times 7$) with higher-order gradients of the class logit and is upsampled to $224 \times 224$. The gradient passes back through the classifier, the gate, the transformer and the recalibration modules, but the graph descriptors are not differentiable with respect to the pixels, so Grad-CAM++ explains the image stream only.
+
+\textit{Occlusion}~\cite{zeiler2014visualizing} sets a $28 \times 28$-pixel window, the patch size of the $8 \times 8$ graph level, to black, slides it with a stride of 14 pixels (225 positions), and records the drop in each class probability; each pixel receives the mean drop over the windows that cover it. Because the graph is rebuilt from the occluded image, occlusion perturbs both streams and explains the whole model.
+
+The gate's 20 MC-dropout masks were sampled once and kept fixed, so the explained function is deterministic; explanations use the unaugmented view without TTA. This prediction matched the saved TTA prediction for 565 of the 566 explained images.
+
+\textit{Faithfulness} was measured with deletion and insertion curves~\cite{petsiuk2018rise}. The image is divided into $16 \times 16$ blocks of 14 pixels, the finest graph level. Blocks are ranked by mean saliency and, in 16 steps, either set to black (deletion) or copied onto a blurred version of the image (insertion; Gaussian blur, radius 10). The area under the curve (AUC) of the target-class probability is recorded; lower is better for deletion and higher for insertion. A random map, ranked in the same way, is the baseline. Every map is evaluated with the same block-wise scheme: in a pilot run, pixel-wise random deletion scattered isolated black pixels that lowered the prediction faster than the removal of any coherent region, which made the random baseline appear better than both methods. Twenty-five images per class and fold were drawn at random, with at most one image per duplicate group (500 images). Methods were compared with paired Wilcoxon signed-rank tests. We also report the share of positive saliency that falls inside a brain mask (intensity threshold, hole filling, largest connected component).
+
+Two further tests check that the maps depend on the trained model rather than on the image alone~\cite{adebayo2018sanity}. In \textit{cascading randomisation} (fold~1, 16 images), the classifier, the fusion modules (gate, transformer, recalibration), the projection head and graph stream, EfficientNet blocks 6--8 and finally the whole backbone were re-initialised in turn. After each stage, the Spearman correlation $\rho$ between the trained and the randomised map was computed on $4 \times 4$-pixel blocks inside the brain mask. In the \textit{class-sensitivity} test, the map for the predicted class was correlated with the map for the second most probable class; a class-specific explanation should give a low or negative $\rho$.
+
+% ---------------------------------------------------------------------
+% (2) In "Results", as a new subsection
+% ---------------------------------------------------------------------
+\subsection{Explanations}\label{sec:xai-results}
+Both methods were faithful (Table~\ref{tab:xai}). On the 375 tumour images, removing the blocks ranked highest by Grad-CAM++ or occlusion lowered the predicted probability faster than random removal (deletion AUC 0.317 and 0.335 against 0.390; $p = 1.3 \times 10^{-12}$ and $5.2 \times 10^{-6}$), and restoring them recovered it faster (insertion AUC 0.863 and 0.853 against 0.566; $p < 10^{-54}$). Over all classes, both methods beat the random order in every fold, by a narrow margin for occlusion deletion in fold~1 (0.479 against 0.482). The two methods did not differ in faithfulness ($p \geq 0.12$). Deletion was least informative for pituitary tumours, where neither map beat the random order (0.460 and 0.486 against 0.464), although insertion still did (0.818 and 0.803 against 0.588). For tumour-free images deletion has no lesion evidence to remove, so their results are reported separately in Table~\ref{tab:xai}.
+
+\begin{table}[!t]
+\caption{Faithfulness, Brain Focus and Sanity Tests of the Explanations (Grouped-CV Models, Held-Out Images)}
+\label{tab:xai}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & Grad-CAM++ & Occlusion & Random \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{Tumour classes ($n = 375$)}} \\
+Deletion AUC $\downarrow$ & $\mathbf{0.317 \pm 0.218}$ & $\mathbf{0.335 \pm 0.271}$ & $0.390 \pm 0.181$ \\
+Insertion AUC $\uparrow$ & $\mathbf{0.863 \pm 0.130}$ & $\mathbf{0.853 \pm 0.141}$ & $0.566 \pm 0.200$ \\
+Saliency inside brain & 0.895 & 0.869 & 0.576 \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{All classes ($n = 500$)}} \\
+Deletion AUC $\downarrow$ & $0.452 \pm 0.318$ & $0.452 \pm 0.336$ & $0.523 \pm 0.292$ \\
+Insertion AUC $\uparrow$ & $0.881 \pm 0.135$ & $0.877 \pm 0.136$ & $0.658 \pm 0.251$ \\
+Saliency inside brain, no tumour & 0.637 & 0.813 & 0.550 \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{Sanity: $\rho$ trained vs randomised map (fold 1, $n = 16$)}} \\
+Classifier randomised & 0.784 & $-0.070$ & -- \\
++ fusion modules & 0.879 & $-0.126$ & -- \\
++ projection head, graph stream & 0.907 & 0.184 & -- \\
++ EfficientNet blocks 6--8 & 0.152 & 0.127 & -- \\
++ whole EfficientNet & 0.139 & 0.140 & -- \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{Class sensitivity: $\rho$ predicted vs runner-up class ($n = 500$)}} \\
+Mean (median) & 0.844 (0.925) & $-0.577$ ($-0.800$) & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The randomisation and class-sensitivity tests separated the two methods. Grad-CAM++ maps barely changed when the classifier, the fusion modules, and the projection head and graph stream were re-initialised ($\rho = 0.78$--$0.91$), and changed only once EfficientNet blocks were re-initialised ($\rho = 0.15$ and $0.14$; Fig.~\ref{fig:xai-sanity}). Occlusion maps changed from the first stage on ($\rho$ between $-0.13$ and $0.18$ at every stage). The Grad-CAM++ map for the predicted class was nearly identical to the map for the runner-up class ($\rho = 0.84$), whereas occlusion showed opposite evidence for the two classes ($\rho = -0.58$): regions that supported the prediction counted against the runner-up.
+
+Saliency stayed inside the brain for the tumour classes (Table~\ref{tab:xai}). For tumour-free images, Grad-CAM++ placed only 64\% of its saliency inside the brain, and several maps peaked at the image corner (Fig.~\ref{fig:xai}(c), (g) and (h)); occlusion kept 81\% inside.
+
+\begin{figure*}[!t]
+\centering
+\figorplaceholder{fig_xai_examples.pdf}{2.8in}{\textwidth}
+\caption{Grad-CAM++ and occlusion maps of held-out images, each explained by the grouped-CV model of its own test fold. (a)--(d)~Correct predictions: for each class, the image whose occlusion insertion AUC is closest to the class median. (e)--(h)~The four most confident errors, at most one per duplicate group, with true class $\rightarrow$ predicted class. Panels (c) and (h) appear to be CT rather than MR slices; both belong to the hospital file family. $p$ is the predicted probability.}
+\label{fig:xai}
+\end{figure*}
+
+\begin{figure}[!t]
+\centering
+\figorplaceholder{fig_xai_sanity.png}{1.6in}{\columnwidth}
+\caption{Cascading randomisation~\cite{adebayo2018sanity} on one held-out image (fold~1). From left: trained model, then the classifier, fusion modules, projection head and graph stream, EfficientNet blocks 6--8 and the whole backbone re-initialised in turn. Grad-CAM++ (top) is unchanged until the backbone is randomised; occlusion (bottom) changes at the first stage. In the last two stages, the randomised model's output no longer depends on any occluded region, so the occlusion map is empty.}
+\label{fig:xai-sanity}
+\end{figure}
+
+% ---------------------------------------------------------------------
+% (3) In "Discussion", as a new subsection
+% ---------------------------------------------------------------------
+\subsection{What the Explanations Show}\label{sec:xai-discussion}
+The two methods answer different questions. Grad-CAM++ is faithful for localisation, but it is nearly class-agnostic and insensitive to the fusion layers and the classifier: it shows where the EfficientNet features are strong, not why one class was chosen over another. Occlusion is equally faithful, class-specific and sensitive to every stage of the model, and it is the only one of the two that also perturbs the graph stream. We therefore treat occlusion as the primary explanation and Grad-CAM++ as a map of image-stream attention.
+
+Most confident errors keep their saliency on the lesion (Fig.~\ref{fig:xai}(e) and (f)): the model attended to the abnormality but assigned the wrong tumour type, which is consistent with diagnostic overlap between sellar and parasellar masses and with label noise, rather than with attention to irrelevant regions. Panel~(h), labelled glioma, shows a large ring-shaped lesion on what appears to be a CT slice, yet it was called tumour-free with $p = 0.98$, and its Grad-CAM++ map peaks outside the head. Together with the tumour-free CT slice in panel~(c), this raises the possibility that the model associates CT appearance with the tumour-free class. The number of CT slices per class should be counted and their errors analysed before the model is applied to mixed-modality data.
+
+The gate offers a second view of the model. Across all 12,064 out-of-fold predictions, the mean image-stream weight $w_i$ was 0.79--0.89 for glioma, meningioma and tumour-free images, but 0.43 for pituitary tumours, so the gate relied mainly on the graph stream for this class. Misclassified pituitary images had $w_i = 0.87$. This is the first indication in our results that the graph stream contributes to the decision; because it is correlational, the image-only ablation is required to confirm it.
