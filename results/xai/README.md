@@ -33,3 +33,72 @@ Sanity check (fold 1, 16 images): Spearman correlation between the trained and t
   features are strong, not the decision of the fusion layers and the classifier.
 - **Run 1 counted the background.** The correlation covered the whole image, including black background shared by
   both maps. Run 2 measures it inside the brain and adds a class-sensitivity test (predicted vs runner-up class).
+
+## Run 2 (2026-12-05, Kaggle T4, 49.1 min): block-wise deletion/insertion — USE THESE
+Script: `code/xai_gradcam_occlusion.py` at commit 5ee446b. Same 500 images. Deletion/insertion on 16 × 16 blocks
+of 14 px (the finest graph level), 16 steps; the same block scheme for every map.
+
+### Faithfulness, tumour classes (n = 375)
+| Method | Deletion AUC ↓ | Insertion AUC ↑ | Saliency inside brain |
+|---|---|---|---|
+| Grad-CAM++ | **0.317 ± 0.218** | **0.863 ± 0.130** | **0.895** |
+| Occlusion | **0.335 ± 0.271** | **0.853 ± 0.141** | **0.869** |
+| Random | 0.390 ± 0.181 | 0.566 ± 0.200 | 0.576 (chance) |
+
+Paired Wilcoxon against the random map:
+
+| Method | Deletion | Insertion |
+|---|---|---|
+| Grad-CAM++ | p = 1.3e-12 | p = 3.1e-60 |
+| Occlusion | p = 5.2e-6 | p = 9.2e-55 |
+
+Occlusion vs Grad-CAM++ is not significant (deletion p = 0.90, insertion p = 0.20).
+
+### Faithfulness, all classes (n = 500)
+| Method | Deletion AUC ↓ | Insertion AUC ↑ | Saliency inside brain |
+|---|---|---|---|
+| Grad-CAM++ | 0.452 ± 0.318 | 0.881 ± 0.135 | 0.830 |
+| Occlusion | 0.452 ± 0.336 | 0.877 ± 0.136 | 0.855 |
+| Random | 0.523 ± 0.292 | 0.658 ± 0.251 | 0.570 |
+
+Against the random map:
+
+| Method | Deletion | Insertion |
+|---|---|---|
+| Grad-CAM++ | p = 3.1e-19 | p = 3.3e-61 |
+| Occlusion | p = 5.2e-14 | p = 3.6e-55 |
+
+### Per class (deletion ↓ / insertion ↑)
+| Class | Grad-CAM++ | Occlusion | Random |
+|---|---|---|---|
+| Glioma | 0.250 / 0.872 | 0.271 / 0.852 | 0.343 / 0.587 |
+| Meningioma | 0.241 / 0.900 | 0.248 / 0.904 | 0.364 / 0.522 |
+| Pituitary | 0.460 / 0.818 | 0.486 / 0.803 | 0.464 / 0.588 |
+| No tumour | 0.856 / 0.936 | 0.805 / 0.946 | 0.922 / 0.935 |
+
+- **Pituitary:** deletion does not beat random (small lesions near the skull base), but insertion does.
+- **No tumour:** there is no lesion evidence to remove, as expected.
+
+### Class sensitivity (n = 500)
+Spearman correlation, inside the brain, between the map for the predicted class and the map for the runner-up class.
+Lower means more class-specific.
+
+| Method | Mean ± SD | Median |
+|---|---|---|
+| Grad-CAM++ | 0.844 ± 0.207 | 0.925 |
+| Occlusion | −0.577 ± 0.490 | −0.800 |
+
+### Sanity check (fold 1, 16 images): Spearman correlation inside the brain
+| Randomised (cumulative) | Grad-CAM++ | Occlusion | Prediction unchanged |
+|---|---|---|---|
+| classifier | 0.784 | −0.070 | 0.00 |
+| + fusion (gate, transformer, recalibration) | 0.879 | −0.126 | 0.19 |
+| + projection head and graph stream | 0.907 | 0.184 | 0.31 |
+| + EfficientNet blocks 6–8 | 0.152 | 0.127 | 0.25 |
+| + all of EfficientNet | 0.139 | 0.140 | 0.25 |
+
+### Conclusion for the paper
+- **Occlusion is the main explanation method.** It is faithful, class-specific, passes the sanity check at every
+  stage, and perturbs both streams.
+- **Grad-CAM++ is a supporting map of where the image stream attends.** It is faithful for localisation, but it is
+  class-agnostic (ρ = 0.84 between classes) and insensitive to randomisation of the fusion layers and classifier.
