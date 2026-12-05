@@ -127,3 +127,45 @@ Lower means more class-specific.
 - **Cross-source duplicates.** Group 2301 holds the same no-tumour slice under five file names from three
   source families (`N_394`, `1526/1624/1849.jpg`, `Tr-no_0191`). All of them were predicted glioma at p = 0.98. This
   is a possible label error that should be checked by eye.
+
+## Run 2: map statistics and confidence drop (T8, T9)
+Files: `fold_k_maps.npz` and `fold_k_curves.json` (k = 1–5). The `image` field in a curves file is the row index
+into the maps file of the same fold. `tools/xai_stats_report.py` checks that every maps file holds one fold and that
+the curves cover all 500 faithfulness images, and that the curves reproduce the saved AUCs (difference < 1e-15).
+Full tables: `statistics/T8_map_descriptives.csv`, `statistics/T9_confidence_drop.csv`,
+`xai_statistical_report.md`. Curve figure: `fig_xai_curves.{png,pdf}` (tumour classes, 95% bootstrap bands).
+
+**Brain focus (T4)** now uses the 500 independent faithfulness images, like every other test, rather than all 566
+explained images: tumour classes 0.904 / 0.874 / 0.579 (Grad-CAM++ / occlusion / random), no tumour 0.621 / 0.812 / 0.552.
+
+### Confidence drop after deletion, tumour classes (n = 375): mean % [95% CI] (median)
+| Top blocks deleted | Grad-CAM++ | Occlusion | Random | Occlusion vs Grad-CAM++ |
+|---|---|---|---|---|
+| 6.25% | 18.3 [14.8, 22.0] (0.3) | 27.8 [23.7, 32.1] (1.0) | 2.7 [1.3, 4.2] (0.0) | r = 0.65, p < 0.001 |
+| 12.5% | 25.4 [21.5, 29.6] (0.8) | 42.2 [37.7, 46.9] (10.4) | 5.8 [3.8, 8.0] (0.1) | r = 0.62, p < 0.001 |
+| 25% | 47.5 [43.0, 52.2] (29.7) | 55.2 [50.6, 59.8] (81.8) | 24.3 [20.4, 28.5] (0.5) | r = 0.24, p < 0.001 |
+
+- Both methods beat random at every step, in every class (Holm p < 0.001 except no tumour, Grad-CAM++: p ≤ 0.0003).
+- **Occlusion removes the decisive region first**, but the AUCs do not differ, because occlusion maps are compact
+  and give little order to the blocks after the main region (see the curve figure).
+- **Bimodal:** a prediction either collapses or barely changes, so medians are reported next to means.
+- **Caveat:** occlusion uses a black window and deletion sets blocks to black, so occlusion is tested with its own
+  perturbation. In insertion (blurred start) the two methods are equal (Holm p = 0.61).
+- **Pituitary:** the top blocks still matter (12.5%: r = 0.54 / 0.92), but the deletion AUC equals random.
+
+### Activation area (% of image at ≥ 0.5 of the map maximum), mean ± SD
+| | Glioma | Meningioma | Pituitary | No tumour |
+|---|---|---|---|---|
+| Grad-CAM++ | 9.0 ± 4.0 | 5.4 ± 2.5 | 10.9 ± 4.9 | 5.3 ± 6.4 |
+| Occlusion | 4.5 ± 2.9 | 2.6 ± 2.2 | 10.5 ± 7.7 | 6.9 ± 6.5 |
+
+Occlusion maps are smaller for glioma and meningioma (Holm p < 0.001), partly because Grad-CAM++ is upsampled from
+7 × 7. Pituitary maps are the same size (p = 0.61).
+
+### Why not LIME or SHAP
+The graph stream is not differentiable with respect to the pixels, so gradient methods (Grad-CAM, Grad-CAM++,
+gradient SHAP) explain the image stream only. LIME and kernel SHAP perturb random superpixel subsets and fit a
+surrogate; on greyscale MRI the superpixels follow intensity edges, and the result varies with segmentation, sample
+count and seed. Occlusion is the deterministic, grid-based form of the same perturbation idea and already explains
+both streams. Grad-CAM++ generalises Grad-CAM. Adding LIME or SHAP would repeat the perturbation analysis with more
+variance and no new information. This reasoning is in the methods text of `paper/xai_section_draft.tex`.
