@@ -5,6 +5,7 @@
 | `main.tex` | Manuscript in IEEEtran journal format: grouped (duplicate-aware) CV as the main result, image-level CV as the comparison, explainability analysis |
 | `references.bib` | References. IEEEtran.bst numbers them in order of first citation |
 | `main.pdf` | Compiled PDF of `main.tex` (15 pages) |
+| `main.docx` | Word version of the same text (A4, single column), with editable Word equations numbered (1)–(19) |
 | `figures/` | All figures used by `main.tex` (list below) |
 
 ## Build
@@ -13,11 +14,18 @@
 
 The source compiles with no errors, no undefined references and no overfull boxes (TeX Live 2023).
 
-### Do not copy the text into Word
-The equations are LaTeX. Copying text from the PDF or pasting LaTeX into Word breaks them. Edit `main.tex` in
-Overleaf instead. If a journal or a co-author needs a Word file, convert the source with pandoc
-(`pandoc main.tex -o main.docx`), which turns the equations into editable Word equations; tables and the TikZ
-architecture figure then need manual checking.
+### Word version
+`main.docx` is generated from `main.tex`, so both always hold the same text and numbers. Every equation is a
+native Word equation (double-click to edit) with its number on the right; figures are 300-dpi PNG; tables use
+three horizontal rules; references are numbered as in the PDF. Rebuild it after any change to `main.tex`:
+
+```bash
+cd paper && pdflatex main && bibtex main && pdflatex main && pdflatex main && cd ..
+python3 tools/make_docx.py /tmp/docx_build && cp /tmp/docx_build/main.docx paper/
+```
+
+Do not copy text from the PDF into Word: the equations break. Edit `main.tex` (or edit `main.docx` directly if
+a co-author works only in Word, and then stop regenerating it).
 
 ## Where the numbers come from
 | Numbers | Script | Output |
@@ -32,8 +40,9 @@ Red text in the PDF marks an item still to be filled in:
 - author names, affiliations and corresponding author;
 - journal name;
 - PyTorch and PyTorch Geometric versions;
-- acknowledgment / author contributions / AI-tool disclosure;
-- author names for the Version 7 Mendeley record (`bdneuro2025v7` in `references.bib`).
+- acknowledgment / author contributions / AI-tool disclosure.
+
+The references were checked on 2026-12-05; see `reviews/reference-check.md`.
 
 ## Figures
 

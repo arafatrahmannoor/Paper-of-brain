@@ -1,7 +1,8 @@
 # Manuscript review: pending changes to `paper/main.tex`
 
 Status: **items 1–3, 5–9 and most minor items done** in the grouped-CV rewrite of `paper/main.tex` (2026-12-05).
-Still open: item 4 (ablations, baselines), related work 2023–2025, author names of `bdneuro2025v7`, software versions.
+Still open: item 4 (ablations, baselines), related work 2023–2025, software versions.
+References checked and corrected on 2026-12-05 (`reviews/reference-check.md`); Word version in `paper/main.docx`.
 Review date: 2026-12-02. Source reviewed: `paper/main.tex` (`new paper.docx` is 0 bytes).
 
 ## Grouped (leak-free) CV, all 5 folds
