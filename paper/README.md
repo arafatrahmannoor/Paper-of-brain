@@ -2,59 +2,52 @@
 
 | File | What it is |
 |---|---|
-| `main.tex` | Manuscript in IEEEtran journal format |
-| `references.bib` | 38 references. IEEEtran.bst numbers them in order of first citation |
-| `main.pdf` | Compiled PDF (the version sent for supervisor review) |
-| `figures/` | Fig. 2 (architecture) and Fig. 4 (reliability diagram). Figs. 1, 3 and 5 are added as described below |
+| `main.tex` | Manuscript in IEEEtran journal format: grouped (duplicate-aware) CV as the main result, image-level CV as the comparison, explainability analysis |
+| `references.bib` | References. IEEEtran.bst numbers them in order of first citation |
+| `main.pdf` | Compiled PDF of `main.tex` (15 pages) |
+| `figures/` | All figures used by `main.tex` (list below) |
 
 ## Build
-- **Overleaf:** upload the whole `paper/` folder (or a zip of it) as a new project and press Recompile.
+- **Overleaf (recommended):** upload the whole `paper/` folder (or a zip of it) as a new project and press Recompile. Compiler: pdfLaTeX.
 - **Local:** `pdflatex main && bibtex main && pdflatex main && pdflatex main`
+
+The source compiles with no errors, no undefined references and no overfull boxes (TeX Live 2023).
+
+### Do not copy the text into Word
+The equations are LaTeX. Copying text from the PDF or pasting LaTeX into Word breaks them. Edit `main.tex` in
+Overleaf instead. If a journal or a co-author needs a Word file, convert the source with pandoc
+(`pandoc main.tex -o main.docx`), which turns the equations into editable Word equations; tables and the TikZ
+architecture figure then need manual checking.
+
+## Where the numbers come from
+| Numbers | Script | Output |
+|---|---|---|
+| Grouped CV, image-level comparison, leakage table, error clustering, Figs. 5–6 | `tools/paper_grouped_numbers.py` | `results/grouped_cv/paper_numbers.md` |
+| Explainability tables and Fig. 7 | `tools/xai_stats_report.py` | `results/xai/xai_statistical_report.md` |
+| Fig. 8 (explanation examples) | `code/xai_make_figure.py` | `results/xai/fig_xai_examples_v2.*` |
+| Explanation maps, faithfulness curves, sanity check | `code/xai_gradcam_occlusion.py` (Kaggle) | `results/xai/` |
 
 ## Before submission
 Red text in the PDF marks an item still to be filled in:
 - author names, affiliations and corresponding author;
 - journal name;
-- GPU model and PyTorch / PyTorch Geometric versions;
+- PyTorch and PyTorch Geometric versions;
 - acknowledgment / author contributions / AI-tool disclosure;
-- contributor names for the Version 7 Mendeley record (`bdneuro2025v7` in `references.bib`).
+- author names for the Version 7 Mendeley record (`bdneuro2025v7` in `references.bib`).
 
 ## Figures
 
-| Fig. | Content | Status |
+| Fig. | Content | File |
 |---|---|---|
-| 1 | Class samples | ✅ `fig1_classes.png`, re-composed from the first-submission panels; order matches the paper, internal title removed, (a)–(d) labels |
-| 2 | Architecture | ✅ `fig_architecture.tex`: vector TikZ diagram, edit its text directly in Overleaf. The model is identical in `brain_tumor_cv_v2.py`, so the planned experiments do not change it |
-| 3 | Graph pyramid on one slice | ✅ `fig3_graph_pyramid.png`, drawn on the glioma slice of Fig. 1(a) |
-| 4 | Pooled out-of-fold confusion matrix | ✅ `fig_confusion.pdf`, from the audited pooled counts of all 5 folds |
-| 5 | Reliability diagram | ✅ `fig4_reliability.pdf` |
-| W | Study workflow (supervisor's request) | ✅ `fig_workflow.png`: the authors' diagram with two text fixes ("Public Brain MRI Dataset (Mendeley, v1)", "12,064 Images"). Replace it with a 300-dpi PowerPoint export that has the same two fixes |
-| 6 | Most confident errors | ✅ `fig5_confident_errors.png`, generated on Kaggle from the dataset |
+| 1 | Class samples | `fig1_classes.png` |
+| 2 | Study workflow (authors' diagram) | `fig_workflow.png` |
+| 3 | Architecture (vector TikZ, edit text directly) | `fig_architecture.tex` |
+| 4 | Graph pyramid on one slice | `fig3_graph_pyramid.png` |
+| 5 | Pooled confusion matrix, grouped CV | `fig_confusion_grouped.pdf` |
+| 6 | Reliability diagram, grouped CV | `fig_reliability_grouped.pdf` |
+| 7 | Deletion and insertion curves | `fig_xai_curves.pdf` |
+| 8 | Grad-CAM++ and occlusion examples | `fig_xai_examples.pdf` |
+| 9 | Cascading randomisation | `fig_xai_sanity.png` |
 
-### Figures from the first submission
-- **CLAHE before/after figure:** the training code applies no CLAHE, so the figure and the CLAHE paragraph describe a step the model never saw.
-- **Fold-1 confusion matrix "Acc 0.9950":** it has 12 errors, while the audited final fold 1 has 17 (99.30%). It comes from an earlier configuration, not the reported model. It is replaced by Fig. 4.
-- **Workflow figure:** now included (see table above) with two text fixes. The ablation box stays, because the planned ablations match its four variants; delete the red caption note once their results are in the paper.
-
-### Generating Fig. 6
-These are generated from the dataset on Kaggle (CPU is enough):
-```bash
-python tools/make_paper_figures.py \
-  --data-root "/kaggle/input/datasets/arafatrahmann/my-data221/Epic and CSCR hospital Dataset" \
-  --pred fold_1_predictions.csv fold_2_predictions.csv fold_3_predictions.csv fold_4_predictions.csv fold_5_predictions.csv \
-  --out figures
-```
-Copy only `fig5_confident_errors.png` into `paper/figures/` and recompile. The red placeholder box is then replaced automatically. Do not copy the script's `fig1_classes.png` or `fig3_graph_pyramid.png`, because Figs. 1 and 3 are already in place.
-
-The eight images the figure will show (from the uploaded prediction CSVs), all under `Train/`:
-
-| Fold | File | True → predicted | Confidence |
-|---|---|---|---|
-| 1 | `pituitary/Tr-pi_1115.jpg` | pituitary → glioma | 0.982 |
-| 3 | `glioma/image(56).jpg` | glioma → no tumour | 0.981 |
-| 3 | `glioma/image(18).jpg` | glioma → no tumour | 0.980 |
-| 2 | `meningioma/Tr-me_1025.jpg` | meningioma → pituitary | 0.980 |
-| 1 | `glioma/image(2).jpg` | glioma → meningioma | 0.978 |
-| 2 | `glioma/image(54).jpg` | glioma → meningioma | 0.978 |
-| 2 | `notumor/Tr-no_0093.jpg` | no tumour → pituitary | 0.977 |
-| 4 | `meningioma/Tr-me_1263.jpg` | meningioma → glioma | 0.977 |
+`fig_confusion.pdf`, `fig4_reliability.pdf` and `fig5_confident_errors.png` belong to the earlier image-level
+version and are no longer used.
