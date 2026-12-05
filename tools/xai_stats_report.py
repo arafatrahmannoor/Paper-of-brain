@@ -191,7 +191,7 @@ tables["T7_gate_weights"] = pd.DataFrame(rows)
 
 # --- T8 / T9: optional, from maps.npz and curves.json ---------------------------------------
 run2 = os.path.join(XAI, "run2")
-npz = sorted(glob.glob(os.path.join(XAI, "**", "fold_*", "maps.npz"), recursive=True))
+npz = sorted(glob.glob(os.path.join(XAI, "**", "*maps*.npz"), recursive=True))
 if npz:
     rows = []
     for fpath in npz:
@@ -214,7 +214,7 @@ if npz:
                 t8.append({"Class": "All" if c is None else NICE[c], "Method": METHODS[name], "Metric": label,
                            **describe(s[col])})
     tables["T8_map_descriptives"] = pd.DataFrame(t8)
-curves = sorted(glob.glob(os.path.join(XAI, "**", "fold_*", "curves.json"), recursive=True))
+curves = sorted(glob.glob(os.path.join(XAI, "**", "*curves*.json"), recursive=True))
 if curves:
     recs = []
     for cpath in curves:
