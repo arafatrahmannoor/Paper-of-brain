@@ -102,3 +102,28 @@ Lower means more class-specific.
   stage, and perturbs both streams.
 - **Grad-CAM++ is a supporting map of where the image stream attends.** It is faithful for localisation, but it is
   class-agnostic (ρ = 0.84 between classes) and insensitive to randomisation of the fusion layers and classifier.
+
+### Further findings from `xai_metrics_all_folds.csv` and the figures
+- **The first `fig_xai_examples.png` repeats one slice.** Panels (e), (f) and (h) are copies of the same source
+  slice: `P_836`, `P_836_HF_` and `P_836_BR_`, all in group 1947. `code/xai_make_figure.py` rebuilds the figure
+  from the saved maps, with at most one error per duplicate group. Its correct cases are the images whose occlusion
+  insertion AUC is closest to their class median.
+- **Grad-CAM++ leaves the brain for "no tumour".** Only 0.64 of its saliency falls inside the brain for no-tumour
+  images, against 0.89–0.90 for the tumour classes; occlusion stays at 0.81. 34 of the 46 maps with less than 50%
+  saliency inside the brain are no-tumour images, and some point at the image corner (panel c).
+- **The gate leans on the graph stream for pituitary.** These are the mean image-stream weights `w_image` across all
+  12,064 out-of-fold predictions:
+
+  | | Glioma | Meningioma | No tumour | Pituitary |
+  |---|---|---|---|---|
+  | All images | 0.79 | 0.89 | 0.85 | **0.43** |
+  | Correct | 0.79 | 0.90 | 0.85 | 0.42 |
+  | Misclassified | 0.86 | 0.70 | 0.76 | **0.87** |
+
+  When the gate trusts the image stream for a pituitary image, it tends to be wrong. This is the first evidence that
+  the graph stream contributes. It is correlational, so it needs the image-only ablation to confirm.
+- **Errors are "right place, wrong class".** Most confident errors keep their saliency on the lesion: the median
+  brain share of the errors is above 0.85 for both methods.
+- **Cross-source duplicates.** Group 2301 holds the same no-tumour slice under five file names from three
+  source families (`N_394`, `1526/1624/1849.jpg`, `Tr-no_0191`). All of them were predicted glioma at p = 0.98. This
+  is a possible label error that should be checked by eye.
