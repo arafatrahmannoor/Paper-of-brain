@@ -10,4 +10,6 @@
 | `pred_index`, `pred_class` | predicted label (argmax of the TTA-averaged probabilities) |
 | `prob_*` | TTA-averaged class probabilities |
 
-Every metric in the paper can be recomputed from these files with `tools/final_cv_summary.py`.
+The image-level numbers in the paper (Table VI and Section V-C) are recomputed from these files by
+`tools/paper_grouped_numbers.py`. A stand-alone summary of this run:
+`python tools/final_cv_summary.py OUT_DIR results/oof_predictions/fold_{1..5}_predictions.csv`.

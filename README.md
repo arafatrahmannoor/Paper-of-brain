@@ -110,5 +110,6 @@ BT_SMOKE=1 BT_PRETRAINED=0 BT_DATA_PATH=/path/to/small_dataset BT_OUTPUT_DIR=/tm
 | `code/` | training and explainability scripts (run on Kaggle) |
 | `tools/` | analysis scripts (run anywhere) |
 | `results/` | per-image predictions, fold assignment, groups, explainability results |
-| `paper/` | manuscript (`main.tex`, `main.pdf`, `main.docx`) and figures |
-| `reviews/` | working notes from the study |
+| `paper/` | manuscript: LaTeX source (`main.tex`, `references.bib`, `figures/`), `main.pdf`, `main.docx`; see `paper/README.md` |
+| `reviews/reference-check.md` | check of every reference in the paper |
+| `notebooks/` | the notebooks above, as `.ipynb` and `.html` |
