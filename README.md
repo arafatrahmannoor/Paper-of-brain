@@ -31,6 +31,19 @@ The method is written out as step-by-step pseudocode in [`ALGORITHM.md`](ALGORIT
         └──► [5] code/xai_make_figure.py   ── Fig. 8 (explanation examples)
 ```
 
+## Notebooks with results
+
+Open these first to see the code together with its output. The `.html` copies open in any web browser.
+
+| Notebook | Shows |
+|---|---|
+| `notebooks/01_training_results` | duplicate groups and fold split, training curves of all five folds, test results per fold, confusion matrices, per-image predictions, learned fusion parameters, model size |
+| `notebooks/02_paper_results` | pooled results with confidence intervals, per-class results, image-level vs grouped comparison, error clustering, Figs. 5–6 |
+| `notebooks/03_explainability_results` | Grad-CAM++ and occlusion results, statistical tests, Figs. 7–9 |
+
+They read the outputs saved by the Kaggle training runs in `results/` and were executed with
+`python tools/build_notebooks.py`.
+
 ## Which file produced what
 
 | Paper item | Script | Runs on |

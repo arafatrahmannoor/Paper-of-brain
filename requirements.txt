@@ -12,3 +12,8 @@ imagehash
 torch
 torchvision
 torch-geometric
+# notebooks (tools/build_notebooks.py)
+nbformat
+nbclient
+ipykernel
+nbconvert
