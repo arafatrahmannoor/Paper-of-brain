@@ -29,7 +29,7 @@ CLASSES = ['glioma', 'meningioma', 'notumor', 'pituitary']"""
 
 # --------------------------------------------------------------------------------------------- notebook 1
 nb1 = [
-    md("""# 1. Training results of the five grouped cross-validation folds
+    md("""# 1. Training results: grouped cross-validation (final) and the original image-level run
 
 **Code that produced these results:** `code/brain_tumor_cv_v2.py`, run on Kaggle (GPU Tesla T4), one session per
 fold (`FOLD_TO_RUN = 0 … 4`). Each run saved its metrics (`*_metrics.json`), per-image predictions
@@ -107,6 +107,23 @@ for k, js in metrics.items():
                  'mean w_image': pred[pred.fold == k].w_image.mean()})
 display(pd.DataFrame(rows).set_index('fold'))
 display(pd.Series(metrics[1]['complexity'], name='fold 1 model'))"""),
+    md("""## 1.7 The original run: `code/brain_tumor_cv.py` (image-level split)
+This is the first version of the code, with the same proposed model, run before the duplicate analysis. It split
+the images at image level (`StratifiedKFold`), so copies of one slice could fall in both training and test sets.
+Its held-out predictions are in `results/oof_predictions/`. The paper reports it as the comparison run."""),
+    code("""from sklearn.metrics import f1_score
+rows = []
+for k in range(1, 6):
+    v1 = pd.read_csv(f'results/oof_predictions/fold_{k}_predictions.csv')
+    rows.append({'fold': k, 'test images': len(v1),
+                 'accuracy %': 100 * (v1.true_index == v1.pred_index).mean(),
+                 'macro F1 %': 100 * f1_score(v1.true_index, v1.pred_index, average='macro'),
+                 'errors': int((v1.true_index != v1.pred_index).sum())})
+v1_table = pd.DataFrame(rows).set_index('fold')
+display(v1_table.round(2))
+display(v1_table[['accuracy %', 'macro F1 %']].agg(['mean', 'std']).round(2))
+print('Same model, grouped split (section 1.3): 96.54 +- 1.71 %. The gap comes from duplicated images; '
+      'see notebook 2.')"""),
 ]
 
 # --------------------------------------------------------------------------------------------- notebook 2
