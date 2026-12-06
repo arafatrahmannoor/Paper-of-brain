@@ -1,0 +1,14 @@
+# Analysis scripts (tools/) and the training / explainability scripts (code/).
+# Versions used on Kaggle are printed at the top of each training log.
+numpy
+pandas
+scipy
+scikit-learn
+matplotlib
+seaborn
+Pillow
+tqdm
+imagehash
+torch
+torchvision
+torch-geometric

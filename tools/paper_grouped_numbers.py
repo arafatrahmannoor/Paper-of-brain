@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 GCV, V1, FIG = "results/grouped_cv", "results/oof_predictions", "paper/figures"
+os.makedirs(FIG, exist_ok=True)
 C = ["glioma", "meningioma", "notumor", "pituitary"]
 NICE = ["Glioma", "Meningioma", "No tumour", "Pituitary"]
 B, SEED = 10_000, 42
